@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nairobi SmartPark System</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 20px; color: #222; }
+        .header { background: #1a365d; color: white; padding: 20px; border-radius: 8px; text-align: center; margin-bottom: 20px; }
+        .stats { display: flex; gap: 15px; margin-bottom: 20px; }
+        .stat-card { flex: 1; background: white; padding: 15px; border-radius: 8px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .stat-num { font-size: 28px; font-weight: bold; }
+        .green { color: #2f855a; }
+        .red { color: #c53030; }
+        .grid-container { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .slot-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+        .slot { padding: 12px 8px; border-radius: 6px; text-align: center; font-weight: bold; font-size: 13px; }
+        .available { background: #c6f6d5; color: #22543d; border: 1px solid #48bb78; }
+        .occupied { background: #fed7d7; color: #742a2a; border: 1px solid #f56565; }
+        input, select, button { width: 100%; padding: 10px; margin: 8px 0; border-radius: 5px; border: 1px solid #ccc; box-sizing: border-box; }
+        button { background: #2b6cb0; color: white; font-weight: bold; border: none; cursor: pointer; }
+        button:hover { background: #2c5282; }
+        .btn-exit { background: #2f855a; }
+        .btn-exit:hover { background: #276749; }
+        .alert { padding: 12px; border-radius: 6px; margin-bottom: 15px; font-weight: bold; }
+        .alert-success { background: #c6f6d5; color: #22543d; }
+        .alert-danger { background: #fed7d7; color: #742a2a; }
+        .alert-warning { background: #fefcbf; color: #744210; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 8px; border-bottom: 1px solid #ddd; text-align: left; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>Nairobi SmartPark System</h1>
+    <p>Automated Parking Slot Display, Fee Calculation & Barrier Control</p>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    {% for category, message in messages %}
+      <div class="alert alert-{{ category }}">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+{% endwith %}
+
+<!-- Live Visual Slot Counter -->
+<div class="stats">
+    <div class="stat-card">
+        <div>Total Capacity</div>
+        <div class="stat-num">{{ total_slots }}</div>
+    </div>
+    <div class="stat-card">
+        <div>Available Slots (Visual Display)</div>
+        <div class="stat-num green">{{ available_count }}</div>
+    </div>
+    <div class="stat-card">
+        <div>Occupied Slots</div>
+        <div class="stat-num red">{{ occupied_count }}</div>
+    </div>
+</div>
+
+<div class="grid-container">
+    <!-- Left Column: Visual Slot Display Board & Active Vehicles -->
+    <div>
+        <div class="card">
+            <h3>Live Parking Slot Visual Display</h3>
+            <div class="slot-grid">
+                {% for slot in slots %}
+                    <div class="slot {{ 'occupied' if slot.is_occupied else 'available' }}">
+                        Slot #{{ slot.slot_id }}<br>
+                        <small>{{ slot.current_plate if slot.is_occupied else 'FREE' }}</small>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Recent Barrier & Payment Logs</h3>
+            <ul>
+                {% for log in barrier_logs %}
+                    <li>{{ log }}</li>
+                {% else %}
+                    <li>No barrier activity recorded yet.</li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="card">
+            <h3>Completed Payments & Receipts</h3>
+            <table>
+                <tr>
+                    <th>Plate</th>
+                    <th>Slot</th>
+                    <th>Duration</th>
+                    <th>Fee (Kshs.)</th>
+                    <th>Method</th>
+                    <th>Paid At</th>
+                </tr>
+                {% for p in recent_payments %}
+                <tr>
+                    <td>{{ p.plate_number }}</td>
+                    <td>#{{ p.slot_id }}</td>
+                    <td>{{ p.duration_minutes }} mins</td>
+                    <td><strong>Kshs. {{ p.amount_ksh }}</strong></td>
+                    <td>{{ p.payment_method }}</td>
+                    <td>{{ p.paid_at }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    <!-- Right Column: Entry Gate, Exit Gate & Tariff Rules -->
+    <div>
+        <div class="card">
+            <h3>Vehicle Entry Gate</h3>
+            <form action="/entry" method="POST">
+                <label>License Plate Number:</label>
+                <input type="text" name="plate_number" placeholder="e.g. KDA 123A" required>
+                <button type="submit">Record Arrival & Open Entry Barrier</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3>Vehicle Exit & Payment Gate</h3>
+            <form action="/exit" method="POST">
+                <label>Select Parked Vehicle:</label>
+                <select name="plate_number" required>
+                    <option value="">-- Choose Active Vehicle --</option>
+                    {% for v in active_vehicles %}
+                        <option value="{{ v.plate_number }}">{{ v.plate_number }} (Slot #{{ v.slot_id }} | In: {{ v.entry_time }})</option>
+                    {% endfor %}
+                </select>
+
+                <label>Payment Method:</label>
+                <select name="payment_method">
+                    <option value="M-Pesa">M-Pesa</option>
+                    <option value="Card">Debit / Credit Card</option>
+                    <option value="Cash">Cash</option>
+                </select>
+
+                <label>Simulate Extra Stay (For Testing Tiers):</label>
+                <select name="simulated_hours">
+                    <option value="0">Actual Elapsed Time (Up to 30 mins = Free)</option>
+                    <option value="1.5">+1.5 Hours (Up to 2 hrs = Kshs. 50)</option>
+                    <option value="3.0">+3.0 Hours (Up to 4 hrs = Kshs. 100)</option>
+                    <option value="5.0">+5.0 Hours (Up to 6 hrs = Kshs. 300)</option>
+                    <option value="7.0">+7.0 Hours (Over 6 hrs = Kshs. 500)</option>
+                </select>
+
+                <button type="submit" class="btn-exit">Pay Fee & Open Exit Barrier</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3>Parking Tariff Rates (Kenya)</h3>
+            <ul>
+                <li>Up to 30 minutes: <strong>Free (Kshs. 0)</strong></li>
+                <li>Up to 2 hours: <strong>Kshs. 50</strong></li>
+                <li>Up to 4 hours: <strong>Kshs. 100</strong></li>
+                <li>Up to 6 hours: <strong>Kshs. 300</strong></li>
+                <li>Over 6 hours: <strong>Kshs. 500</strong></li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>
